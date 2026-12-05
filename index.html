@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>RupeeWatch</title>
+<meta name="theme-color" content="#0f1720">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#0f1720;--card:#17212c;--card2:#1e2a37;--line:#2a3846;--tx:#e8eef4;--mut:#8ea0b2;--acc:#f5a524;--up:#2ecc71;--dn:#ff6b6b;--band:rgba(245,165,36,.18)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:40px}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 8px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:20px;letter-spacing:.3px}h1 span{color:var(--acc)}
+.sub{color:var(--mut);font-size:12px;margin-top:2px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--tx);padding:7px 13px;border-radius:999px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
+main{padding:12px 16px;max-width:900px;margin:0 auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;cursor:pointer}
+.c.sel{border-color:var(--acc)}
+.c .cc{font-weight:700;font-size:15px}.c .cn{color:var(--mut);font-size:11px}
+.c .rv{font-size:21px;font-weight:700;margin-top:6px}
+.chg{font-size:12px}.up{color:var(--up)}.dn{color:var(--dn)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-top:14px}
+.panel h2{margin:0 0 8px;font-size:16px}
+.big{font-size:30px;font-weight:800}.mut{color:var(--mut);font-size:12px}
+.fc{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.fbox{background:var(--card2);border-radius:12px;padding:10px}
+.fbox .l{color:var(--mut);font-size:12px}.fbox .v{font-size:20px;font-weight:700}
+svg{width:100%;height:auto;display:block}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:8px 4px;text-align:right;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:500}
+tr.best td{color:var(--acc);font-weight:700}
+input{background:var(--card2);border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:9px 10px;font-size:15px;width:100%}
+.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}
+.note{background:#2a2312;border:1px solid #5a4a1c;color:#f3dca6;border-radius:12px;padding:10px;font-size:12px;margin-top:10px}
+.btn{background:var(--acc);color:#111;border:0;border-radius:10px;padding:9px 14px;font-weight:700;cursor:pointer}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;background:var(--card2);color:var(--mut)}
+details summary{cursor:pointer;color:var(--mut);font-size:13px}
+.err{color:var(--dn);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Rupee<span>Watch</span> ₹</h1>
+  <div class="sub" id="status">Loading rates…</div>
+  <div class="chips" id="chips"></div>
+</header>
+<main>
+  <div class="grid" id="grid"></div>
+  <div id="detail"></div>
+  <div class="panel">
+    <details>
+      <summary>Settings &amp; data sources</summary>
+      <p class="mut">Pi server URL — leave empty when you open the app from the Pi itself. Fill it only if the app is hosted somewhere else (e.g. Netlify):</p>
+      <div class="row"><input id="proxy" placeholder="https://matroxpi5.tail566768.ts.net:8448"><button class="btn" id="saveProxy" style="flex:0 0 auto">Save</button></div>
+      <p><button class="btn" id="refresh">Refresh now on Pi</button></p>
+      <p class="mut">Exchange houses: scraped by your Pi 5 every 30 min (sources.json). Live mid-market rate: fawazahmed0 currency-api. History: Frankfurter (European Central Bank data). Provider rates: Wise comparison API. Gulf currencies are worked out from USD/INR because they are pegged to the US dollar (KWD is approximate — it follows a basket).</p>
+    </details>
+  </div>
+</main>
+<script>
+// ---------- Settings: currencies grouped by region ----------
+const REGIONS = {
+  "Middle East":["QAR","AED","SAR","KWD","OMR","BHD"],
+  "UK":["GBP"],
+  "Europe":["EUR","CHF","SEK","NOK","DKK","PLN"],
+  "Australia":["AUD"],
+  "Canada":["CAD"],
+  "Others":["USD","NZD","SGD"]
+};
+const NAMES = {QAR:"Qatari Riyal",AED:"UAE Dirham",SAR:"Saudi Riyal",KWD:"Kuwaiti Dinar",OMR:"Omani Rial",BHD:"Bahraini Dinar",GBP:"British Pound",EUR:"Euro",CHF:"Swiss Franc",SEK:"Swedish Krona",NOK:"Norwegian Krone",DKK:"Danish Krone",PLN:"Polish Zloty",AUD:"Australian Dollar",CAD:"Canadian Dollar",USD:"US Dollar",NZD:"NZ Dollar",SGD:"Singapore Dollar"};
+// Gulf pegs: how many of the currency = 1 USD (fixed by their central banks)
+const PEG = {QAR:3.64, AED:3.6725, SAR:3.75, OMR:0.3845, BHD:0.376};
+const FRANK = ["USD","EUR","GBP","AUD","CAD","CHF","SEK","NOK","DKK","PLN","NZD","SGD"];
+
+let houses = [], providers = {}, serverOK = false, fromFile = false, updated = "";
+let live = {}, hist = {}, region = "Middle East", selected = "QAR", liveDate = "";
+
+// ---------- small helpers ----------
+const $ = id => document.getElementById(id);
+const fmt = (v,d=2) => (v>=100? v.toFixed(2) : v.toFixed(d>2?d:(v<10?3:2)));
+const store = { get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}}, set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}} };
+const isoDate = d => d.toISOString().slice(0,10);
+async function getJSON(urls){ for(const u of urls){ try{ const r = await fetch(u); if(r.ok) return await r.json(); }catch(e){} } throw new Error("All sources failed"); }
+
+// ---------- 0. Everything from the Pi server in one call ----------
+const API = () => (store.get("proxy")||"").replace(/\/$/,"");
+async function loadFromPi(){
+  const r = await fetch(`${API()}/api/data`, {cache:"no-store"});
+  if(!r.ok) throw new Error("no Pi");
+  const j = await r.json();
+  if(!j.updated || !j.hist || !j.hist.USD) throw new Error("Pi still starting");
+  ({live, hist, liveDate, updated} = j); houses = j.houses||[]; providers = j.providers||{}; serverOK = true;
+}
+// Website copy (pricedropqa.qa/rupeewatch): the Pi pushes data.json here every 30 min
+async function loadFromFile(){
+  const r = await fetch(`data.json?t=${Date.now()}`, {cache:"no-store"});
+  if(!r.ok) throw new Error("no data.json");
+  const j = await r.json();
+  if(!j.hist || !j.hist.USD) throw new Error("empty");
+  ({live, hist, liveDate, updated} = j); houses = j.houses||[]; providers = j.providers||{}; fromFile = true;
+}
+
+// ---------- 1. Live mid-market rates (1 X = ? INR) ----------
+async function loadLive(){
+  const j = await getJSON([
+    "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/inr.json",
+    "https://latest.currency-api.pages.dev/v1/currencies/inr.json"]);
+  liveDate = j.date;
+  const all = Object.values(REGIONS).flat();
+  all.forEach(c => { const x = j.inr[c.toLowerCase()]; if(x) live[c] = 1/x; });
+}
+
+// ---------- 2. One year of daily history ----------
+async function loadHistory(){
+  const start = new Date(); start.setFullYear(start.getFullYear()-1);
+  const s = isoDate(start), sym = FRANK.join(",");
+  const j = await getJSON([
+    `https://api.frankfurter.dev/v1/${s}..?base=INR&symbols=${sym}`,
+    `https://api.frankfurter.app/${s}..?from=INR&to=${sym}`]);
+  const dates = Object.keys(j.rates).sort();
+  FRANK.forEach(c => hist[c] = dates.filter(d=>j.rates[d][c]).map(d => ({d, v: 1/j.rates[d][c]})));
+  // Gulf currencies from USD/INR ÷ peg (KWD uses today's KWD-per-USD ratio)
+  const usd = hist.USD;
+  const pegs = {...PEG};
+  if(live.KWD && live.USD) pegs.KWD = live.USD/live.KWD;
+  Object.entries(pegs).forEach(([c,p]) => hist[c] = usd.map(x => ({d:x.d, v:x.v/p})));
+  // add today's live value at the end if it is newer
+  Object.keys(hist).forEach(c => { const h = hist[c]; if(live[c] && h.length && liveDate > h[h.length-1].d) h.push({d:liveDate, v:live[c]}); });
+}
+
+// ---------- 3. Forecast (statistical estimate, not a guarantee) ----------
+// Uses daily % moves: recent average move (drift, halved to be cautious) and
+// recent volatility (how much it jumps). Range = 80% likely band.
+function stats(v){
+  const r=[]; for(let i=1;i<v.length;i++) r.push(Math.log(v[i]/v[i-1]));
+  const mean = a => a.reduce((s,x)=>s+x,0)/a.length;
+  const r90 = r.slice(-90), r60 = r.slice(-60);
+  const mu = mean(r90)*0.5, m60 = mean(r60);
+  const sig = Math.sqrt(r60.reduce((s,x)=>s+(x-m60)**2,0)/(r60.length-1));
+  return {mu, sig};
+}
+function forecast(v, h){
+  const S = v[v.length-1], {mu,sig} = stats(v), z = 1.2816;
+  return {mid:S*Math.exp(mu*h), lo:S*Math.exp(mu*h - z*sig*Math.sqrt(h)), hi:S*Math.exp(mu*h + z*sig*Math.sqrt(h))};
+}
+// Backtest: how often did the real rate land inside our band in the past year?
+function backtest(v, h){
+  let hit=0, n=0, err=0;
+  for(let t=120; t+h<v.length; t++){
+    const f = forecast(v.slice(0,t+1), h), act = v[t+h];
+    if(act>=f.lo && act<=f.hi) hit++;
+    err += Math.abs(act-f.mid)/act; n++;
+  }
+  return n? {cov: hit/n*100, mape: err/n*100, n} : null;
+}
+function trend(v){
+  const sma = k => v.slice(-k).reduce((s,x)=>s+x,0)/k;
+  const a = sma(20), b = sma(50), d = (a-b)/b*100;
+  if(d > 0.3) return {t:"Rising", cls:"up", txt:"Rupee has been weakening — more ₹ per unit than the 50-day average."};
+  if(d < -0.3) return {t:"Falling", cls:"dn", txt:"Rupee has been strengthening — fewer ₹ per unit than the 50-day average."};
+  return {t:"Flat", cls:"", txt:"No clear direction over the last 1–2 months."};
+}
+
+// ---------- 4. Provider rates (Wise comparison: Wise, Remitly, WU, banks…) ----------
+async function loadProviders(cur, amt){
+  if(serverOK){
+    if(amt==1000 && providers[cur]) return providers[cur];
+    const j = await getJSON([`${API()}/api/providers?c=${cur}&amt=${amt}`]);
+    return j.providers||[];
+  }
+  if(fromFile && amt==1000 && providers[cur]) return providers[cur];
+  const urls = [];
+  urls.push(`https://api.wise.com/v4/comparisons/?sourceCurrency=${cur}&targetCurrency=INR&sendAmount=${amt}`);
+  const j = await getJSON(urls);
+  return (j.providers||[]).map(p => { const q = p.quotes && p.quotes[0]; return q && {name:p.name, rate:q.rate, fee:q.fee, get:q.receivedAmount}; })
+    .filter(Boolean).sort((a,b)=>b.get-a.get);
+}
+
+// ---------- 5. Drawing ----------
+function chart(series, f1w, f1m){
+  const pts = series.slice(-120).map(p=>p.v), W=600, H=220, P=8, fut=21;
+  const all = pts.concat([f1m.lo,f1m.hi]);
+  const mn = Math.min(...all), mx = Math.max(...all), n = pts.length+fut;
+  const X = i => P + i*(W-2*P)/(n-1), Y = v => H-P-(v-mn)/(mx-mn||1)*(H-2*P);
+  const line = pts.map((v,i)=>`${i?"L":"M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+  const S = pts[pts.length-1], i0 = pts.length-1, {mu,sig} = stats(series.map(p=>p.v));
+  let up="", dn="", mid="";
+  for(let h=0; h<=fut; h++){
+    const x = X(i0+h), c = S*Math.exp(mu*h), w = 1.2816*sig*Math.sqrt(h);
+    up += `${h?"L":"M"}${x.toFixed(1)},${Y(S*Math.exp(mu*h+w)).toFixed(1)}`;
+    dn = `L${x.toFixed(1)},${Y(S*Math.exp(mu*h-w)).toFixed(1)}` + dn;
+    mid += `${h?"L":"M"}${x.toFixed(1)},${Y(c).toFixed(1)}`;
+  }
+  return `<svg viewBox="0 0 ${W} ${H}">
+    <path d="${up}${dn}Z" fill="var(--band)"/>
+    <path d="${mid}" stroke="var(--acc)" stroke-dasharray="5 4" fill="none" stroke-width="2"/>
+    <path d="${line}" stroke="#7cc4ff" fill="none" stroke-width="2"/>
+    <line x1="${X(i0)}" x2="${X(i0)}" y1="${P}" y2="${H-P}" stroke="var(--line)"/>
+    <text x="${P}" y="16" fill="var(--mut)" font-size="12">${fmt(mx)}</text>
+    <text x="${P}" y="${H-12}" fill="var(--mut)" font-size="12">${fmt(mn)}</text>
+    <text x="${X(i0)+4}" y="16" fill="var(--acc)" font-size="12">forecast →</text>
+  </svg><div class="mut">Last ~6 months (blue) · next month estimate (orange) with 80% likely range (shaded)</div>`;
+}
+
+const esc = t => String(t).replace(/[&<>"']/g, m => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
+function bestHouse(c){ return houses.filter(h=>h.ok && h.currency===c).sort((a,b)=>b.rate-a.rate)[0]; }
+function housesPanel(c, S){
+  const list = houses.filter(h=>h.currency===c);
+  if(!list.some(h=>h.ok)) return "";
+  const ok = list.filter(h=>h.ok).sort((a,b)=>b.rate-a.rate), bad = list.filter(h=>!h.ok);
+  const rows = ok.map((h,i)=>{
+    const d = h.prev24h ? (h.rate-h.prev24h)/h.prev24h*100 : null;
+    return `<tr class="${i?"":"best"}"><td>${i?"":"🏆 "}<a href="${esc(h.url)}" style="color:inherit">${esc(h.name)}</a>${h.manual?' <span class="tag">entered</span>':h.auto?' <span class="tag">auto</span>':""}</td>
+      <td>${h.rate.toFixed(3)}</td><td class="${h.vsMid>=-0.5?"up":"dn"}">${h.vsMid>0?"+":""}${h.vsMid.toFixed(2)}%</td>
+      <td>${d==null?"–":`<span class="${d>=0?"up":"dn"}">${d>=0?"▲":"▼"}${Math.abs(d).toFixed(2)}%</span>`}</td></tr>`;}).join("");
+  return `<div class="panel">
+    <h2>Exchange houses (${c} → INR)</h2>
+    ${ok.length?`<table><tr><th>Exchange</th><th>Rate</th><th>vs mid</th><th>24h</th></tr>${rows}</table>
+      <div class="mut" style="margin-top:6px">Scraped by your Pi · ${esc(ok[0].ts.replace("T"," "))}. "auto" = found automatically (check once against the website) · "entered" = typed in from the app.</div>`
+      :`<div class="mut">No rates found yet.</div>`}
+  </div>`;
+}
+function renderChips(){
+  $("chips").innerHTML = Object.keys(REGIONS).map(r=>`<button class="chip ${r===region?"on":""}" data-r="${r}">${r}</button>`).join("");
+  $("chips").querySelectorAll(".chip").forEach(b=>b.onclick=()=>{region=b.dataset.r; selected=REGIONS[region][0]; renderAll();});
+}
+function dayChange(c){ const h=hist[c]; if(!h||h.length<2) return null; const a=h[h.length-2].v, b=h[h.length-1].v; return (b-a)/a*100; }
+function renderGrid(){
+  $("grid").innerHTML = REGIONS[region].map(c=>{
+    const v = live[c] || (hist[c]&&hist[c].at(-1).v), ch = dayChange(c);
+    return `<div class="c ${c===selected?"sel":""}" data-c="${c}">
+      <div class="cc">1 ${c} =</div><div class="cn">${NAMES[c]}</div>
+      <div class="rv">₹${v?fmt(v):"–"}</div>
+      ${ch==null?"":`<div class="chg ${ch>=0?"up":"dn"}">${ch>=0?"▲":"▼"} ${Math.abs(ch).toFixed(2)}%</div>`}
+      ${(()=>{const b=bestHouse(c);return b?`<div class="cn" style="margin-top:4px">Best: ${esc(b.name)} ₹${b.rate.toFixed(3)}</div>`:""})()}
+    </div>`; }).join("");
+  $("grid").querySelectorAll(".c").forEach(d=>d.onclick=()=>{selected=d.dataset.c; renderAll(); $("detail").scrollIntoView({behavior:"smooth"});});
+}
+function renderDetail(){
+  const c = selected, h = hist[c];
+  if(!h || h.length<130){ $("detail").innerHTML = `<div class="panel">Not enough history for ${c}.</div>`; return; }
+  const v = h.map(p=>p.v), S = v.at(-1), w = forecast(v,5), m = forecast(v,21), bt = backtest(v,5), tr = trend(v);
+  const amt = store.get("amt_"+c) || 1000;
+  $("detail").innerHTML = `
+  <div class="panel">
+    <h2>${NAMES[c]} → Indian Rupee</h2>
+    <div class="big">₹${fmt(S,4)}</div>
+    <div class="mut">Mid-market reference rate · ${h.at(-1).d} · <span class="tag ${tr.cls}">Trend: ${tr.t}</span></div>
+    <div class="mut" style="margin-top:4px">${tr.txt}</div>
+    <div style="margin-top:10px">${chart(h,w,m)}</div>
+    <div class="fc">
+      <div class="fbox"><div class="l">Next 1 week (estimate)</div><div class="v">₹${fmt(w.mid)}</div><div class="mut">Likely range ₹${fmt(w.lo)} – ₹${fmt(w.hi)}</div></div>
+      <div class="fbox"><div class="l">Next 1 month (estimate)</div><div class="v">₹${fmt(m.mid)}</div><div class="mut">Likely range ₹${fmt(m.lo)} – ₹${fmt(m.hi)}</div></div>
+    </div>
+    ${bt?`<div class="mut" style="margin-top:8px">Track record (past year, 1-week): real rate landed inside the range ${bt.cov.toFixed(0)}% of the time; average miss of the middle value ${bt.mape.toFixed(2)}%.</div>`:""}
+    <div class="note">⚠️ No one can predict exchange rates exactly. This forecast is a statistical estimate from recent movement — treat the range, not the single number, as the useful part. Not financial advice.</div>
+  </div>
+  ${housesPanel(c, S)}
+  <div class="panel">
+    <h2>Online providers (send ${c} → INR)</h2>
+    <div class="row"><input id="amt" type="number" inputmode="decimal" value="${amt}"><button class="btn" id="go" style="flex:0 0 auto">Compare</button></div>
+    <div id="prov" class="mut" style="margin-top:10px">Loading…</div>
+  </div>
+  <div class="panel">
+    <h2>Check / save an app rate</h2>
+    <div class="mut">Saw a rate in Ooredoo Money, iPay, Al Sadd, Trust or any exchange app? Type it to see how fair it is${serverOK?" — and save it to your Pi so it shows in the table":""}.</div>
+    <div class="row" style="margin-top:8px"><input id="myrate" type="number" inputmode="decimal" placeholder="e.g. ${fmt(S*0.995)}"></div>
+    ${serverOK && houses.some(h=>h.currency===c)?`<div class="row" style="margin-top:8px">
+      <select id="myhouse" style="background:var(--card2);border:1px solid var(--line);color:var(--tx);border-radius:10px;padding:9px;font-size:15px">
+        ${houses.filter(h=>h.currency===c).map(h=>`<option>${esc(h.name)}</option>`).join("")}</select>
+      <button class="btn" id="savemine" style="flex:0 0 auto">Save to Pi</button></div>`:""}
+    <div id="myres" style="margin-top:8px"></div>
+  </div>`;
+  $("go").onclick = () => showProviders(c);
+  $("myrate").oninput = e => {
+    const r = parseFloat(e.target.value); if(!r){$("myres").innerHTML="";return;}
+    const d = (r-S)/S*100, per = parseFloat($("amt").value)||1000;
+    $("myres").innerHTML = `<b class="${d>=-0.5?"up":"dn"}">${d>=0?"+":""}${d.toFixed(2)}% vs mid-market</b> · on ${per} ${c} you get ₹${(r*per).toFixed(0)} (mid-market ₹${(S*per).toFixed(0)}). ${d>=-0.5?"Good rate.":d>=-1.5?"Okay rate.":"Poor rate — compare others."}`;
+  };
+  if($("savemine")) $("savemine").onclick = async () => {
+    const rate = parseFloat($("myrate").value), name = $("myhouse").value;
+    if(!rate){ $("myres").innerHTML = '<span class="err">Type the rate first.</span>'; return; }
+    try{
+      const r = await fetch(`${API()}/api/manual`, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({name, rate})});
+      const j = await r.json();
+      if(!r.ok) throw new Error(j.error||"failed");
+      await loadFromPi(); renderAll();
+    }catch(e){ $("myres").innerHTML = `<span class="err">Not saved: ${esc(e.message)}</span>`; }
+  };
+  showProviders(c);
+}
+async function showProviders(c){
+  const amt = parseFloat($("amt").value)||1000; store.set("amt_"+c, amt);
+  $("prov").innerHTML = "Loading…";
+  try{
+    const list = await loadProviders(c, amt);
+    if(!list.length){ $("prov").innerHTML = `No online provider quotes for ${c} right now (common for Gulf currencies — use the exchange house checker below).`; return; }
+    $("prov").innerHTML = `<table><tr><th>Provider</th><th>Rate</th><th>Fee</th><th>You get</th></tr>${
+      list.map((p,i)=>`<tr class="${i?"":"best"}"><td>${i?"":"🏆 "}${p.name}</td><td>${p.rate.toFixed(3)}</td><td>${p.fee.toFixed(2)}</td><td>₹${Math.round(p.get).toLocaleString("en-IN")}</td></tr>`).join("")
+    }</table><div class="mut" style="margin-top:6px">Sorted by rupees received after fees. Source: Wise comparison.</div>`;
+  }catch(e){
+    if(providers[c] && providers[c].length){ $("amt").value = 1000; return showProviders(c); }
+    $("prov").innerHTML = `<span class="err">Couldn't load provider rates right now.</span>`; }
+}
+function renderAll(){ renderChips(); renderGrid(); renderDetail(); }
+
+// ---------- 6. Start ----------
+async function start(){
+  $("proxy").value = store.get("proxy")||"";
+  $("saveProxy").onclick = () => { store.set("proxy",$("proxy").value.trim()); $("saveProxy").textContent="Saved ✓"; };
+  const cached = store.get("cache");
+  if(cached){ ({live,hist,liveDate} = cached); houses = cached.houses||[]; renderAll(); $("status").textContent = `Cached rates from ${liveDate} — updating…`; }
+  $("refresh").onclick = async () => { try{ await fetch(`${API()}/api/refresh`); $("refresh").textContent="Updating… reopen in 2 min"; }catch(e){ $("refresh").textContent="Pi not reachable"; } };
+  try{
+    try{ await loadFromPi(); }
+    catch(e){ serverOK = false;
+      try{ await loadFromFile(); }
+      catch(e2){ await loadLive(); await loadHistory(); } }
+    store.set("cache",{live,hist,liveDate,houses,updated});
+    $("status").textContent = serverOK ? `From your Pi · updated ${updated.replace("T"," ")}`
+      : fromFile ? `Updated ${updated.replace("T"," ")} (Qatar time)` : `Rates for ${liveDate} · mid-market`;
+    $("refresh").style.display = serverOK ? "" : "none";
+    if(fromFile){ $("proxy").parentElement.style.display="none"; $("proxy").parentElement.previousElementSibling.style.display="none"; }
+    renderAll();
+  }catch(e){ $("status").innerHTML = `<span class="err">Couldn't update rates (offline?)</span>`; }
+}
+start();
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script>
+</body>
+</html>
